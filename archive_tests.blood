@@ -1,0 +1,41 @@
+namespace vamp_archive
+
+test "privacy export round-trips the exact text, order and names with stable bytes" {
+    let files = [
+        File { name: "contact.json", content: "{\"name\":\"Zoë\"}" },
+        File { name: "orders.csv", content: "number,total_cents\r\nA-1,1200\r\n" },
+        File { name: "README.md", content: "Export\n" },
+        File { name: "attachments_manifest.csv", content: "" },
+    ]
+    let bytes = export_zip(files)?
+    assert bytes == export_zip(files)?
+    let parsed = zip.Archive.from_bytes(bytes)?
+    assert parsed.entries().len() == files.len()
+    for index in 0..files.len() {
+        let file = files[index]
+        assert parsed.entries()[index].path == file.name
+        let content = parsed.bytes(file.name, .{})?
+        assert std.text.from_utf8_slice(content)? == file.content
+    }
+}
+
+test "flat export names reject hidden files, paths, devices and case collisions" {
+    for name in ["", ".", "..", "../a.csv", "a/b", "a\\b", "/abs", "C:users", ".env", "thing.",
+        "a..b", "x\u{0}z", "two words", "nül", "NUL.txt", "con", "LPT1.csv", "COM9", "AUX.tar.gz", "prn"] {
+        assert (try export_zip([File { name: name.clone(), content: "" }])) is .Err(.Name)
+    }
+    for name in ["contact.json", "Contact.JSON"] {
+        let files = [File { name: "contact.json", content: "old" }, File { name: name.clone(), content: "new" }]
+        assert (try export_zip(files)) is .Err(.Duplicate)
+    }
+}
+
+test "limits account for UTF-8 bytes, every file and aggregate size before compression" {
+    let files = [File { name: "a.txt", content: "é" }, File { name: "b.txt", content: "ab" }]
+    assert (try export_zip([])) is .Err(.Count)
+    assert (try export_zip(files, .{ max_files: 1 })) is .Err(.Count)
+    assert (try export_zip(files, .{ max_file_bytes: 1 })) is .Err(.FileSize)
+    assert (try export_zip(files, .{ max_total_bytes: 3 })) is .Err(.TotalSize)
+    assert (try export_zip(files, .{ max_files: 2, max_file_bytes: 2, max_total_bytes: 4 })) is .Ok(_)
+    assert (try export_zip(files, .{ max_files: 257 })) is .Err(.Limits)
+}

@@ -1,0 +1,54 @@
+namespace vamp_archive
+
+/// One UTF-8 document from a previously authorized and redacted export.
+pub struct File {
+    pub name: str
+    pub content: str
+}
+
+@derive(Copy, Eq)
+pub enum ArchiveError { Limits, Count, Name, Duplicate, FileSize, TotalSize, Encoding }
+
+/// Callers may tighten these ceilings for an individual worker.
+@derive(Copy)
+pub struct Limits {
+    pub max_files: u64 = 256
+    pub max_file_bytes: u64 = 8_388_608
+    pub max_total_bytes: u64 = 33_554_432
+}
+
+priv fn portable_name(name: str) -> str fails { ArchiveError } {
+    if name.is_empty() || name.len() > 128 || !std.text.is_ascii_alnum(name.byte(0)) ||
+        name.contains("..") || name.ends_with(".") { fail .Name }
+    for i in 0..name.len() {
+        let b = name.byte(i)
+        if !std.text.is_ascii_alnum(b) && b != '-' && b != '_' && b != '.' { fail .Name }
+    }
+    let lower = std.text.ascii_lower_str(name)
+    let stem = lower.split(".")[0]
+    if stem == "aux" || stem == "con" || stem == "prn" || stem == "nul" ||
+        (stem.len() == 4 && (stem.starts_with("com") || stem.starts_with("lpt")) &&
+            std.text.is_ascii_digit(stem.byte(3))) { fail .Name }
+    lower
+}
+
+/// Validate every entry before compression. Duplicate names must never silently replace data.
+pub fn export_zip(files: [File], limits: Limits = .{}) -> Vec<u8> fails { ArchiveError } {
+    let hard = Limits {}
+    if limits.max_files > hard.max_files || limits.max_file_bytes > hard.max_file_bytes ||
+        limits.max_total_bytes > hard.max_total_bytes { fail .Limits }
+    if files.len() == 0 || files.len() > limits.max_files { fail .Count }
+    let seen = std.Set.new<str>()
+    let remaining = limits.max_total_bytes
+    for file in files {
+        if !seen.insert(portable_name(file.name)?) { fail .Duplicate }
+        if file.content.len() > limits.max_file_bytes { fail .FileSize }
+        if file.content.len() > remaining { fail .TotalSize }
+        remaining -= file.content.len()
+    }
+    let archive = zip.Archive.new()
+    for file in files {
+        archive.put(file.name, file.content, .Deflated) ?? fail ArchiveError.Encoding
+    }
+    archive.to_bytes()
+}
