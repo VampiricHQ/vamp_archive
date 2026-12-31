@@ -1,0 +1,5 @@
+namespace vamp_archive.setup
+
+pub const SUMMARY: str = ""
+
+// The ZIP writer works in memory.

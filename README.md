@@ -4,6 +4,8 @@ Create a ZIP of small, authorized UTF-8 exports in memory. Blood 0.0.24 supplies
 
 ## Install
 
+The CLI skips the [local setup](https://github.com/VampiricHQ/web/blob/main/CONTRIBUTING.md#extension-setup) prompt because [setup.blood](setup.blood) declares no tasks. Choose a private destination if your app retains an export.
+
 Run from a generated Vampiric app with Blood 0.0.24.
 
 ```sh
